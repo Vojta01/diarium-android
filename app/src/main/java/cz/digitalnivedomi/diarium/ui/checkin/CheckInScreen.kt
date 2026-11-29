@@ -420,7 +420,17 @@ fun CheckInScreen(
     var goalProgress by remember(ownerId, state.date) { mutableStateOf<List<GoalProgress>?>(null) }
     // Local preview only: never mutate the diary entry or draft with this device reading.
     var localScreenTime by remember(ownerId, state.date) { mutableStateOf<cz.digitalnivedomi.diarium.core.stats.DayUsage?>(null) }
-    LaunchedEffect(ownerId, state.date, context, entriesRepo) {
+    var screenTimeRefresh by remember(ownerId, state.date) { mutableStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        val capturedOwner = ownerId
+        val consent = cz.digitalnivedomi.diarium.sync.UsageSyncConsentStore(context)
+        val provider = cz.digitalnivedomi.diarium.stats.UsageStatsProvider(context)
+        val allowed = capturedOwner != null && deps.sessionStore?.let { SessionContext(it).userId() == capturedOwner } == true &&
+            consent.isEnabledFor(capturedOwner) && provider.hasUsageAccess()
+        if (!allowed) localScreenTime = null
+        else screenTimeRefresh++
+    }
+    LaunchedEffect(ownerId, state.date, context, entriesRepo, screenTimeRefresh) {
         localScreenTime = null
         val capturedOwner = ownerId ?: return@LaunchedEffect
         val capturedDate = state.date
