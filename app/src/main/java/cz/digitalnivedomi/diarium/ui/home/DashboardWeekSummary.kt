@@ -16,11 +16,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cz.digitalnivedomi.diarium.core.data.DashboardData
@@ -127,6 +128,14 @@ internal fun dashboardWeekMetric(
 internal fun dashboardObservedAverage(values: List<Double?>): Double? =
     values.filterNotNull().filter { it.isFinite() }.takeIf { it.isNotEmpty() }?.average()
 
+/** Seven consecutive calendar dates ending today, independent of weekday boundaries. */
+internal fun dashboardRollingSevenDates(today: String): List<String> =
+    (6 downTo 0).map { LocalDate.parse(today).minusDays(it.toLong()).toString() }
+
+/** Trailing three-calendar-day average; missing values are omitted, zero remains observed. */
+internal fun dashboardTrailingThreeDayAverage(values: List<Double?>): List<Double?> =
+    values.indices.map { index -> dashboardObservedAverage(values.subList(maxOf(0, index - 2), index + 1)) }
+
 private fun windowValues(expectedDates: List<String>, days: List<DashboardDay>, kind: DashboardMetricKind): List<Double> {
     val expected = expectedDates.toSet()
     return days.asSequence()
@@ -147,9 +156,9 @@ private fun aggregate(values: List<Double>, kind: DashboardMetricKind): Double? 
     else -> values.sum()
 }
 
-/** Aggregate only reported rows from Monday through today. */
+/** Aggregate reported top-app rows from the inclusive rolling seven-day window. */
 internal fun aggregateDashboardTopApps(today: String, entries: Map<String, DiaryEntry>): List<PhoneTopApp> {
-    val dates = dashboardComparisonWindow(today, previous = false).toSet()
+    val dates = dashboardRollingSevenDates(today).toSet()
     return entries.asSequence()
         .filter { (date, _) -> date in dates }
         .flatMap { (_, entry) -> entry.phoneTopApps.asSequence() }
@@ -162,7 +171,7 @@ internal fun aggregateDashboardTopApps(today: String, entries: Map<String, Diary
 }
 
 internal fun dashboardAppCoverage(today: String, entries: Map<String, DiaryEntry>): Int =
-    dashboardComparisonWindow(today, previous = false).count { date ->
+    dashboardRollingSevenDates(today).count { date ->
         entries[date]?.phoneTopApps?.any { it.app.isNotBlank() && it.minutes.isFinite() && it.minutes >= 0.0 } == true
     }
 
@@ -321,13 +330,21 @@ internal fun DigitalSummaryCard(
     modifier: Modifier = Modifier,
     onOpenMetric: (DashboardMetricKind) -> Unit = {},
 ) {
-    val dates = dashboardComparisonWindow(data.today, previous = false)
+    val dates = dashboardRollingSevenDates(data.today)
     val days = dates.map { date -> data.month.firstOrNull { it.date == date } }
+    val appDates = dates
     val apps = aggregateDashboardTopApps(data.today, data.entryByDate)
     val appCoverage = dashboardAppCoverage(data.today, data.entryByDate)
-    val observed = days.count { it?.screenTimeSeconds != null }
-    val maxSeconds = days.mapNotNull { it?.screenTimeSeconds?.toFloat() }.maxOrNull() ?: 0f
+    val validSeconds = days.map { day -> day?.screenTimeSeconds?.takeIf { it >= 0 } }
+    val observed = validSeconds.count { it != null }
+    val maxSeconds = validSeconds.mapNotNull { it?.toFloat() }.maxOrNull() ?: 0f
     val range = "${weekSummaryShortDate(dates.first())}–${weekSummaryShortDate(dates.last())}"
+    val appRange = "${weekSummaryShortDate(appDates.first())}–${weekSummaryShortDate(appDates.last())}"
+    val averagePoints = dashboardTrailingThreeDayAverage(validSeconds.map { it?.toDouble() })
+    val chartDescription = "Čas na obrazovce, posledních 7 dní (dnešek je neúplný). " + dates.indices.joinToString("; ") { index ->
+        val seconds = validSeconds[index]
+        "${weekSummaryShortDate(dates[index])}: ${seconds?.let { formatMinutes(it / 60) } ?: "bez dat"}"
+    }
     GlassCard(modifier = modifier.fillMaxWidth().testTag("dashboard_digital_summary"), accent = Cyan) {
         SectionHeader("📱 Digitální přehled")
         VSpace(4)
@@ -340,6 +357,7 @@ internal fun DigitalSummaryCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(132.dp)
+                    .semantics { contentDescription = chartDescription }
                     .testTag("dashboard_digital_chart")
                     .clickable { onOpenMetric(DashboardMetricKind.SCREEN_TIME) },
             ) {
@@ -349,7 +367,7 @@ internal fun DigitalSummaryCard(
                 val chartHeight = size.height - 24.dp.toPx()
                 drawLine(Color.White.copy(alpha = 0.16f), androidx.compose.ui.geometry.Offset(0f, baseline), androidx.compose.ui.geometry.Offset(size.width, baseline), strokeWidth = 1.dp.toPx())
                 val points = days.mapIndexed { index, day ->
-                    val value = day?.screenTimeSeconds ?: return@mapIndexed null
+                    val value = day?.screenTimeSeconds?.takeIf { it >= 0 } ?: return@mapIndexed null
                     val x = slot * (index + 0.5f)
                     val y = if (maxSeconds <= 0f) baseline else baseline - chartHeight * value / maxSeconds
                     val barWidth = minOf(20.dp.toPx(), slot * 0.48f)
@@ -359,11 +377,21 @@ internal fun DigitalSummaryCard(
                     drawCircle(IndigoLight, radius = 4.dp.toPx(), center = androidx.compose.ui.geometry.Offset(x, y))
                     androidx.compose.ui.geometry.Offset(x, y)
                 }
-                // Keep raw daily bars and show a distinct average over observed days.
-                dashboardObservedAverage(days.map { it?.screenTimeSeconds?.toDouble() })?.let { average ->
-                    val y = if (maxSeconds <= 0f) baseline else baseline - chartHeight * average.toFloat() / maxSeconds
-                    drawLine(Cyan.copy(alpha = 0.75f), androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), strokeWidth = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
+                // Plot a trailing three-calendar-day mean, leaving a gap until data exists.
+                val averagePath = androidx.compose.ui.graphics.Path()
+                var hasAveragePoint = false
+                averagePoints.forEachIndexed { index, average ->
+                    if (average == null) {
+                        hasAveragePoint = false
+                    } else {
+                        val x = slot * (index + 0.5f)
+                        val y = if (maxSeconds <= 0f) baseline else baseline - chartHeight * average.toFloat() / maxSeconds
+                        if (hasAveragePoint) averagePath.lineTo(x, y) else averagePath.moveTo(x, y)
+                        drawCircle(Cyan, radius = 2.5.dp.toPx(), center = androidx.compose.ui.geometry.Offset(x, y))
+                        hasAveragePoint = true
+                    }
                 }
+                drawPath(averagePath, Cyan.copy(alpha = 0.9f), style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round))
                 points.forEachIndexed { index, point ->
                     if (point != null) {
                         drawCircle(Cyan, radius = 2.dp.toPx(), center = point)
@@ -387,12 +415,12 @@ internal fun DigitalSummaryCard(
                     })
                 }
             }
-            Text("Sloupce ukazují denní čas v minutách; čárkovaná čára je průměr zaznamenaných dní. Chybějící dny jsou mezery a 0 min je skutečná nula.", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+            Text("Sloupce = denní čas; čára = klouzavý průměr za poslední 3 kalendářní dny. Chybějící data zůstávají mezerou, 0 min je skutečná nula.", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
         }
         VSpace(Spacing.small)
         GlassDivider()
         VSpace(Spacing.small)
-        SectionHint("Top 5 aplikací · $range · uložené řádky v $appCoverage/7 dnech")
+        SectionHint("Top 5 aplikací · $appRange · uložené řádky v $appCoverage/${appDates.size} dnech (dnešek je neúplný)")
         VSpace(4)
         if (apps.isEmpty()) {
             SectionHint("V tomto období nejsou uložené žádné řádky aplikací.")

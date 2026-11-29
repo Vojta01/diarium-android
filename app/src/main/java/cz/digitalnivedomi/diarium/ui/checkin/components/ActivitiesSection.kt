@@ -202,8 +202,12 @@ fun ScreenTimeSection(
      */
     topApps: List<Pair<String, Double>>,
     modifier: Modifier = Modifier,
+    sourceLabel: String? = null,
 ) {
     CheckInSection(title = "📱 Screen time", modifier = modifier) {
+        sourceLabel?.let {
+            Text(it, style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+        }
         if (screenTimeMinutes == null && unlocks == null && topApps.isEmpty()) {
             Text(
                 text = "Zatím žádná data o screen timu.",

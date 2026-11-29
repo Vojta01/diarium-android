@@ -16,6 +16,7 @@ import java.util.Base64
 import java.util.Calendar
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
+import java.time.LocalDate
 
 /**
  * Schedules the daily usage-stat sync jobs:
@@ -40,6 +41,18 @@ class SyncScheduler {
         /** Startup path: schedule only for the current owner with their consent. */
         fun ensureScheduled(context: Context) {
             schedule(context, BackfillReason.DUE)
+        }
+
+        fun enqueueAfterCheckIn(context: Context, ownerId: String, date: String): Boolean {
+            if (ownerId.isBlank() || runCatching { LocalDate.parse(date) }.isFailure) return false
+            if (AppClients.sessionStore(context).userSubject() != ownerId || !UsageSyncConsentStore(context).isEnabledFor(ownerId)) return false
+            val request = OneTimeWorkRequestBuilder<UsageSyncWorker>().setInputData(UsageSyncWorker.checkInInputData(ownerId, date))
+                .setConstraints(networkConstraints()).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .addTag(TAG_USAGE_SYNC).build()
+            // This reports only successful submission to WorkManager, not eventual
+            // persistence/execution of its asynchronous Operation.
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK_INIT + ".checkin." + ownerToken(ownerId) + "." + date, ExistingWorkPolicy.REPLACE, request)
+            return true
         }
 
         /** Account replacement invalidates every old request before binding new ones. */

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import cz.digitalnivedomi.diarium.core.data.DashboardDay
@@ -132,7 +133,7 @@ class DashboardWeekSummaryTest {
             "2026-03-02" to DiaryEntry(phoneTopApps = listOf(PhoneTopApp(" Chat ", 12.5), PhoneTopApp("Maps", 4))),
             "2026-03-03" to DiaryEntry(phoneTopApps = listOf(PhoneTopApp("chat", 7.5), PhoneTopApp("Mail", 9))),
             "2026-03-04" to DiaryEntry(phoneTopApps = listOf(PhoneTopApp("Today", 8), PhoneTopApp("Music", 7))),
-            "2026-03-01" to DiaryEntry(phoneTopApps = listOf(PhoneTopApp("Prior week", 999))),
+            "2026-02-25" to DiaryEntry(phoneTopApps = listOf(PhoneTopApp("Prior week", 999))),
             "2026-03-05" to DiaryEntry(phoneTopApps = listOf(PhoneTopApp("Future", 999))),
         )
         val apps = aggregateDashboardTopApps(today, entries)
@@ -142,6 +143,36 @@ class DashboardWeekSummaryTest {
         assertFalse(apps.any { it.app in setOf("Prior week", "Future") })
         assertEquals(listOf("Chat", "Mail", "Today", "Music", "Maps"), apps.map { it.app })
         assertEquals(3, dashboardAppCoverage(today, entries))
+    }
+
+    @Test
+    fun `digital graph uses rolling seven dates across year boundary and trailing averages`() {
+        assertEquals(
+            listOf("2025-12-29", "2025-12-30", "2025-12-31", "2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04"),
+            dashboardRollingSevenDates("2026-01-04"),
+        )
+        assertEquals(
+            listOf(10.0, 10.0, 20.0, 30.0, 30.0, 35.0, 40.0),
+            dashboardTrailingThreeDayAverage(listOf(10.0, null, 30.0, 30.0, null, 40.0, 40.0)),
+        )
+        assertEquals(listOf(0.0, 0.0, 30.0), dashboardTrailingThreeDayAverage(listOf(0.0, null, 60.0)))
+        assertEquals(listOf(null, null), dashboardTrailingThreeDayAverage(listOf(null, null)))
+    }
+
+    @Test
+    fun `digital chart renders rolling period and moving average label`() {
+        val date = "2026-01-04"
+        val entries = listOf(
+            DatedEntry("2026-01-01", DiaryEntry(phoneScreenTime = 0)),
+            DatedEntry("2026-01-03", DiaryEntry(phoneScreenTime = 3_600)),
+        )
+        val data = DashboardRepository.derive(date, entries)
+        compose.setContent { DiariumTheme { DigitalSummaryCard(data) } }
+        compose.onNodeWithText("Čas na obrazovce · 29. 12. 2025–4. 1. 2026 · pokrytí 2/7 dní").assertExists()
+        compose.onNodeWithText("Sloupce = denní čas; čára = klouzavý průměr za poslední 3 kalendářní dny. Chybějící data zůstávají mezerou, 0 min je skutečná nula.").assertExists()
+        compose.onNodeWithTag("dashboard_digital_chart").assertExists()
+        compose.onNodeWithContentDescription("Čas na obrazovce, posledních 7 dní (dnešek je neúplný). 29. 12. 2025: bez dat; 30. 12. 2025: bez dat; 31. 12. 2025: bez dat; 1. 1. 2026: 0 min; 2. 1. 2026: bez dat; 3. 1. 2026: 60 min; 4. 1. 2026: bez dat").assertExists()
+        compose.onNodeWithText("Top 5 aplikací · 29. 12. 2025–4. 1. 2026 · uložené řádky v 0/7 dnech (dnešek je neúplný)").assertExists()
     }
 
     @Test

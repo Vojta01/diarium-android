@@ -14,6 +14,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
+import java.time.LocalDate
 
 /**
  * Runs one-time and periodic screen-time work. Every supported enqueue path stores
@@ -29,7 +30,9 @@ class UsageSyncWorker(
     override suspend fun doWork(): Result {
         val ownerId = ownerFromInput(inputData) ?: return Result.success()
         val mode = inputData.getString(INPUT_MODE) ?: "today"
-        val dates = datesFor(mode)
+        val pinnedDate = inputData.getString(INPUT_DATE)
+        if (pinnedDate != null && runCatching { LocalDate.parse(pinnedDate) }.isFailure) return Result.success()
+        val dates = pinnedDate?.let(::listOf) ?: datesFor(mode)
 
         return withContext(Dispatchers.IO) {
             when (runUsageSync(ownerId, dates, repository::pushDay)) {
@@ -61,6 +64,7 @@ class UsageSyncWorker(
     companion object {
         private const val INPUT_MODE = "mode"
         private const val INPUT_OWNER_ID = "usage_owner_id"
+        private const val INPUT_DATE = "usage_date"
 
         /** Immutable owner/mode payload for every scheduler and auth enqueue path. */
         internal fun inputData(mode: String, ownerId: String): Data {
@@ -69,6 +73,12 @@ class UsageSyncWorker(
                 .putString(INPUT_MODE, mode)
                 .putString(INPUT_OWNER_ID, ownerId)
                 .build()
+        }
+
+        internal fun checkInInputData(ownerId: String, date: String): Data {
+            require(ownerId.isNotBlank())
+            require(runCatching { LocalDate.parse(date) }.isSuccess)
+            return Data.Builder().putString(INPUT_MODE, "checkin").putString(INPUT_OWNER_ID, ownerId).putString(INPUT_DATE, date).build()
         }
 
         /** Ownerless legacy requests must not inherit whichever account is active. */

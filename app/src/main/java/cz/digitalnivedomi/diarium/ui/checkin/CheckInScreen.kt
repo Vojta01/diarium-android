@@ -107,6 +107,7 @@ import cz.digitalnivedomi.diarium.ui.theme.IndigoLight
 import cz.digitalnivedomi.diarium.ui.theme.TextPrimary
 import cz.digitalnivedomi.diarium.ui.theme.TextSecondary
 import cz.digitalnivedomi.diarium.sync.PendingSaveWorker
+import cz.digitalnivedomi.diarium.sync.SyncScheduler
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -417,6 +418,27 @@ fun CheckInScreen(
     // Read-only goal progress: null while unknown (the section hides), a list once
     // [GoalsRepository.loadProgress] has answered — computed from the diary.
     var goalProgress by remember(ownerId, state.date) { mutableStateOf<List<GoalProgress>?>(null) }
+    // Local preview only: never mutate the diary entry or draft with this device reading.
+    var localScreenTime by remember(ownerId, state.date) { mutableStateOf<cz.digitalnivedomi.diarium.core.stats.DayUsage?>(null) }
+    LaunchedEffect(ownerId, state.date, context, entriesRepo) {
+        localScreenTime = null
+        val capturedOwner = ownerId ?: return@LaunchedEffect
+        val capturedDate = state.date
+        val repo = entriesRepo ?: return@LaunchedEffect
+        val session = deps.sessionStore ?: return@LaunchedEffect
+        // UsageStats is a live preview for today only; historical days use saved data.
+        if (capturedDate != java.time.LocalDate.now().toString()) return@LaunchedEffect
+        val consent = cz.digitalnivedomi.diarium.sync.UsageSyncConsentStore(context)
+        val provider = cz.digitalnivedomi.diarium.stats.UsageStatsProvider(context)
+        val reading = withContext(Dispatchers.IO) {
+            if (SessionContext(session).userId() != capturedOwner || !consent.isEnabledFor(capturedOwner) || !provider.hasUsageAccess()) null
+            else runCatching { provider.dayUsage(capturedDate) }.getOrNull()
+        }
+        if (reading != null && ownerId == capturedOwner && holder.date == capturedDate &&
+            repo.currentUserId() == capturedOwner && SessionContext(session).userId() == capturedOwner &&
+            consent.isEnabledFor(capturedOwner) && provider.hasUsageAccess()
+        ) localScreenTime = reading
+    }
     var activePhotoUpload by remember { mutableStateOf<Long?>(null) }
     val uploadingPhoto = activePhotoUpload != null
     val currentUploadingPhoto = rememberUpdatedState(uploadingPhoto)
@@ -1228,6 +1250,7 @@ fun CheckInScreen(
                     // mark the new day saved, read its progress or celebrate it.
                     if (!saveIsCurrent()) return@launch
                     holder.markSaved(request.date, receipt)
+                    if (request.date == today.toString()) runCatching { SyncScheduler.enqueueAfterCheckIn(context, request.ownerId, request.date) }.onFailure { Log.w("CheckInScreen", "Could not queue screen-time refresh", it) }
                     if (shouldPlayCheckInSuccessHaptic(CheckInWriteKind.SAVE_BUTTON)) haptics.success()
                     val progressAfter = loadProgressSafely(request.date, request.ownerId)
                     // A failed reload keeps the progress the user can already see;
@@ -1919,9 +1942,12 @@ fun CheckInScreen(
         ScreenTimeSection(
             // phoneScreenTime is seconds; the property converts to the minutes this
             // section (and every other screen) shows.
-            screenTimeMinutes = state.entry.phoneScreenTimeMinutes,
-            unlocks = state.entry.phoneUnlocks,
-            topApps = state.entry.phoneTopApps.map { it.app to it.minutes },
+            screenTimeMinutes = localScreenTime?.totalSec?.div(60)?.toInt() ?: state.entry.phoneScreenTimeMinutes,
+            unlocks = localScreenTime?.unlocks?.toInt() ?: state.entry.phoneUnlocks,
+            topApps = localScreenTime?.apps?.take(5)?.map { it.label to (it.seconds / 60.0) }
+                ?.takeIf { it.isNotEmpty() }
+                ?: state.entry.phoneTopApps.map { it.app to it.minutes },
+            sourceLabel = if (localScreenTime != null) "Místní odhad z telefonu · může být neúplný" else null,
         )
 
         ReflectionSection(

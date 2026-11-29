@@ -174,6 +174,20 @@ class UsageSyncWorkerIsolationTest {
     }
 
     @Test
+    fun `check-in refresh pins owner and exact captured date`() {
+        val input = UsageSyncWorker.checkInInputData(OWNER_A, DATE)
+        assertEquals(OWNER_A, UsageSyncWorker.ownerFromInput(input))
+        assertEquals(DATE, input.getString("usage_date"))
+        assertEquals("checkin", input.getString("mode"))
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            UsageSyncWorker.checkInInputData(OWNER_A, "2026-2-08")
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            UsageSyncWorker.checkInInputData("", DATE)
+        }
+    }
+
+    @Test
     fun `ownerless legacy work input is ignored rather than rebound to the live account`() {
         sessionStore.save(session(OWNER_B))
 

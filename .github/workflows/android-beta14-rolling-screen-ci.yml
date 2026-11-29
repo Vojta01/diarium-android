@@ -1,0 +1,110 @@
+name: Android beta14 rolling-screen tests and unsigned APK
+
+on:
+  push:
+    branches:
+      - ci/android-beta14-rolling-screen-time
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    if: github.ref == 'refs/heads/ci/android-beta14-rolling-screen-time'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+      - name: Confirm private build inputs are absent
+        run: |
+          test ! -e app/google-services.json
+          test ! -e keystore.properties
+          test ! -e local.properties
+      - name: Run complete app unit-test suite including synthetic UI tests
+        run: ./gradlew --no-daemon --max-workers=2 :app:testDebugUnitTest
+      - name: Run buildSrc tests
+        if: always()
+        run: ./gradlew -p buildSrc --no-daemon --max-workers=2 test
+      - name: Upload test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-beta14-rolling-screen-test-evidence
+          path: |
+            app/build/test-results/testDebugUnitTest/TEST-*.xml
+            app/build/reports/tests/testDebugUnitTest/**
+            buildSrc/build/test-results/test/TEST-*.xml
+            buildSrc/build/reports/tests/test/**
+          if-no-files-found: warn
+          retention-days: 7
+
+  unsigned-release-apk:
+    if: github.ref == 'refs/heads/ci/android-beta14-rolling-screen-time'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Install Android build packages
+        run: sdkmanager 'platforms;android-34' 'build-tools;34.0.0'
+      - name: Restore required Firebase configuration
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$GOOGLE_SERVICES_JSON" ]]; then
+            echo '::error::GOOGLE_SERVICES_JSON is required for the FCM-enabled APK.'
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" | tr -d ' \n\r' | base64 --decode > app/google-services.json
+          python3 -c 'import json; json.load(open("app/google-services.json"))'
+          unset GOOGLE_SERVICES_JSON
+          echo 'Firebase config restored and validated (content not displayed).'
+      - name: Build unsigned beta14 release APK
+        env:
+          ANDROID_UNSIGNED_RELEASE: 'true'
+          APP_VERSION_NAME: 2.0.0-beta14
+          APP_VERSION_CODE: '2000114'
+        run: ./gradlew --no-daemon --max-workers=2 assembleRelease
+      - name: Verify version and unsigned APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging "$apk" | grep -F "versionCode='2000114' versionName='2.0.0-beta14'"
+          if apksigner verify "$apk" >/dev/null 2>&1; then
+            echo '::error::Candidate unexpectedly has a signature.'
+            exit 1
+          fi
+          mkdir -p candidate
+          cp "$apk" candidate/diarium-2.0.0-beta14-unsigned.apk
+          sha256sum candidate/diarium-2.0.0-beta14-unsigned.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diarium-2.0.0-beta14-unsigned-rc
+          path: candidate/diarium-2.0.0-beta14-unsigned.apk
+          if-no-files-found: error
+          retention-days: 3
