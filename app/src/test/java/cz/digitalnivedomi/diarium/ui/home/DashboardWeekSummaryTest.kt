@@ -179,7 +179,7 @@ class DashboardWeekSummaryTest {
         compose.onNodeWithTag("dashboard_digital_chart").assertExists()
         try {
             compose.onNodeWithContentDescription(
-                "Čas na obrazovce, posledních 7 dní (dnešek je neúplný). 29. 12. 2025: bez dat; 30. 12. 2025: bez dat; 31. 12. 2025: bez dat; 1. 1. 2026: 0 min; 2. 1. 2026: bez dat; 3. 1. 2026: 60 min; 4. 1. 2026: bez dat",
+                "Čas na obrazovce, posledních 7 dní (dnešek je neúplný). 29. 12. 2025: bez dat; 30. 12. 2025: bez dat; 31. 12. 2025: bez dat; 1. 1. 2026: 0 min; 2. 1. 2026: bez dat; 3. 1. 2026: 1 h; 4. 1. 2026: bez dat",
                 useUnmergedTree = true,
             ).assertExists()
         } catch (failure: AssertionError) {
