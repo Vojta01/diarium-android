@@ -1,7 +1,8 @@
 package cz.digitalnivedomi.diarium.ui.checkin.components
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -48,7 +49,7 @@ class ScreenTimeSectionRegressionTest {
         compose.onNodeWithText("Local only").assertIsDisplayed()
         compose.onNodeWithText("0 min").assertIsDisplayed()
         compose.onNodeWithText("0 odemknutí").assertIsDisplayed()
-        compose.onNodeWithText("Zatím žádná data o screen timu.").assertDoesNotExist()
+        compose.onAllNodesWithText("Zatím žádná data o screen timu.").assertCountEquals(0)
     }
 
     @Test
