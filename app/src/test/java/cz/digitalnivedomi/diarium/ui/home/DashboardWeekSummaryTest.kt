@@ -7,7 +7,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import cz.digitalnivedomi.diarium.core.data.DashboardDay
@@ -179,8 +178,12 @@ class DashboardWeekSummaryTest {
                 useUnmergedTree = true,
             ).assertExists()
         } catch (failure: AssertionError) {
-            compose.onRoot(useUnmergedTree = true).printToLog("DashboardWeekSummaryTest")
-            throw AssertionError("Expected rolling chart description missing; unmerged semantics tree logged as DashboardWeekSummaryTest", failure)
+            val semantics = compose.onRoot(useUnmergedTree = true)
+                .fetchSemanticsNode().printToString()
+            throw AssertionError(
+                "Expected rolling chart description missing; unmerged semantics tree:\n$semantics",
+                failure,
+            )
         }
         compose.onNodeWithText("Top 5 aplikací · 29. 12. 2025–4. 1. 2026 · uložené řádky v 0/7 dnech (dnešek je neúplný)").assertExists()
     }
