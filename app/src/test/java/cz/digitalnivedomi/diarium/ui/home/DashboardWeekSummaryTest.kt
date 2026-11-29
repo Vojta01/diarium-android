@@ -171,7 +171,10 @@ class DashboardWeekSummaryTest {
         compose.onNodeWithText("Čas na obrazovce · 29. 12. 2025–4. 1. 2026 · pokrytí 2/7 dní").assertExists()
         compose.onNodeWithText("Sloupce = denní čas; čára = klouzavý průměr za poslední 3 kalendářní dny. Chybějící data zůstávají mezerou, 0 min je skutečná nula.").assertExists()
         compose.onNodeWithTag("dashboard_digital_chart").assertExists()
-        compose.onNodeWithContentDescription("Čas na obrazovce, posledních 7 dní (dnešek je neúplný). 29. 12. 2025: bez dat; 30. 12. 2025: bez dat; 31. 12. 2025: bez dat; 1. 1. 2026: 0 min; 2. 1. 2026: bez dat; 3. 1. 2026: 60 min; 4. 1. 2026: bez dat").assertExists()
+        compose.onNodeWithContentDescription(
+            "Čas na obrazovce, posledních 7 dní (dnešek je neúplný). 29. 12. 2025: bez dat; 30. 12. 2025: bez dat; 31. 12. 2025: bez dat; 1. 1. 2026: 0 min; 2. 1. 2026: bez dat; 3. 1. 2026: 60 min; 4. 1. 2026: bez dat",
+            useUnmergedTree = true,
+        ).assertExists()
         compose.onNodeWithText("Top 5 aplikací · 29. 12. 2025–4. 1. 2026 · uložené řádky v 0/7 dnech (dnešek je neúplný)").assertExists()
     }
 
