@@ -26,6 +26,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDate
 
+private fun dumpSemanticsTree(node: androidx.compose.ui.semantics.SemanticsNode, depth: Int = 0): String = buildString {
+    append("  ".repeat(depth)).append(node.config).append('\n')
+    node.children.forEach { append(dumpSemanticsTree(it, depth + 1)) }
+}
+
 @RunWith(AndroidJUnit4::class)
 class DashboardWeekSummaryTest {
     @get:Rule val compose = createAndroidComposeRule<androidx.activity.ComponentActivity>()
@@ -179,7 +184,7 @@ class DashboardWeekSummaryTest {
             ).assertExists()
         } catch (failure: AssertionError) {
             val semantics = compose.onRoot(useUnmergedTree = true)
-                .fetchSemanticsNode().config.toString()
+                .fetchSemanticsNode().let(::dumpSemanticsTree)
             throw AssertionError(
                 "Expected rolling chart description missing; unmerged semantics tree:\n$semantics",
                 failure,
