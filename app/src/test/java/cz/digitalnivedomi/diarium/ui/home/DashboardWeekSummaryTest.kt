@@ -179,7 +179,7 @@ class DashboardWeekSummaryTest {
             ).assertExists()
         } catch (failure: AssertionError) {
             val semantics = compose.onRoot(useUnmergedTree = true)
-                .fetchSemanticsNode().printToString()
+                .fetchSemanticsNode().config.toString()
             throw AssertionError(
                 "Expected rolling chart description missing; unmerged semantics tree:\n$semantics",
                 failure,
