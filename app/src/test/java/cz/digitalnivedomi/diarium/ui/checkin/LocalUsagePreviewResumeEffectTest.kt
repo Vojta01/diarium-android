@@ -3,6 +3,7 @@ package cz.digitalnivedomi.diarium.ui.checkin
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -33,9 +34,9 @@ class LocalUsagePreviewResumeEffectTest {
 
         // Simulate opening Settings, revoking either gate, and returning to the screen.
         compose.runOnUiThread {
-            compose.activity.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            (compose.activity.lifecycle as LifecycleRegistry).handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
             allowed = false
-            compose.activity.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+            (compose.activity.lifecycle as LifecycleRegistry).handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         }
         compose.waitForIdle()
         assertEquals(1, clears)
@@ -43,9 +44,9 @@ class LocalUsagePreviewResumeEffectTest {
 
         // Granting access again causes a fresh preview request on the next resume.
         compose.runOnUiThread {
-            compose.activity.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            (compose.activity.lifecycle as LifecycleRegistry).handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
             allowed = true
-            compose.activity.lifecycle.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+            (compose.activity.lifecycle as LifecycleRegistry).handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         }
         compose.waitForIdle()
         assertEquals(1, clears)
